@@ -90,7 +90,7 @@ K-means truyền thống chạy trên toàn bộ $N$ pixel có độ phức tạ
             |                                               |
             v                                               |
 +-----------------------+                                   |
-| 2. Khởi tạo K tâm cụm |  K-means++ / Random               |
+| 2. Khởi tạo K tâm cụm |  K-means++ / Wu-init              |
 +-----------+-----------+                                   |
             |                                               |
             v                                               |
@@ -123,26 +123,41 @@ K-means truyền thống chạy trên toàn bộ $N$ pixel có độ phức tạ
 Dự án được tổ chức theo nguyên tắc **chia để trị**, tách biệt rõ lõi thuật toán học máy, kịch bản chạy thí nghiệm hàng loạt, giao diện demo trực quan và tài liệu báo cáo:
 
 ```text
-kmeans-color-image-compression/
-├── README.md                     # Tài liệu hướng dẫn, cơ sở lý thuyết & kết quả tổng quan
-├── requirements.txt              # Danh sách thư viện Python cần thiết (numpy, pillow, matplotlib...)
-├── .gitignore                    # Loại trừ cache (__pycache__), môi trường ảo (.venv), file tạm
-├── data/
-│   ├── input/                    # Bộ ảnh thử nghiệm đầu vào (Lena, Baboon, Peppers, ảnh thực tế...)
-│   └── output/                   # Ảnh sau nén theo từng mức K = 8, 16, 32, 64 và biểu đồ đánh giá
-├── src/
-│   ├── __init__.py
-│   ├── sampling.py               # Cài đặt giảm mẫu ảnh bằng nội suy láng giềng gần nhất (NNI)
-│   ├── kmeans_rgb.py             # Lõi thuật toán K-means trên không gian RGB (khởi tạo, lặp, hội tụ)
-│   ├── compressor.py             # Quy trình nén ảnh hoàn chỉnh: đọc ảnh -> phân cụm -> ánh xạ -> lưu file
-│   └── metrics.py                # Tính toán MSE, PSNR, dung lượng tệp (KB), tỷ lệ nén và thời gian CPU
-├── experiments/
-│   ├── run_benchmark.py          # Script chạy thực nghiệm hàng loạt qua K = {8, 16, 32, 64} và các mức df
-│   └── plot_results.py           # Vẽ biểu đồ đánh đổi Chất lượng (PSNR/MSE) vs. Dung lượng & Thời gian
-├── app/
-│   └── demo_gui.py               # Giao diện demo tương tác trực quan (chọn ảnh, chỉnh K, xem ảnh & chỉ số)
-└── report/
-    └── outline_and_notes.md      # Đề cương chi tiết & ghi chú phục vụ báo cáo cuối kỳ (>= 30 trang)
+.
+├── backend/
+│   ├── api.py                      # FastAPI: /api/health, /api/compress
+│   ├── requirements.txt            # Dependency Python cho API và thuật toán
+│   ├── src/
+│   │   ├── compressor.py           # Pipeline nén; map_to_palette, compress_image
+│   │   ├── sampling.py             # downsample_nni
+│   │   ├── init_methods.py         # Chọn chế độ khởi tạo
+│   │   ├── wu_init_methods.py      # Chia hộp màu và tạo tâm Wu
+│   │   ├── kmeans_rgb.py           # Adapter sklearn KMeans
+│   │   └── metrics.py              # MSE, PSNR, kích thước file, thời gian
+│   ├── tests/
+│   │   ├── test_api.py             # HTTP integration tests
+│   │   └── test_pipeline.py        # Unit/pipeline tests
+│   ├── experiments/
+│   │   └── run_benchmark.py        # Ma trận benchmark mẫu
+│   └── data/
+│       ├── Input/                  # Ảnh mẫu đầu vào
+│       └── output/                 # Ảnh benchmark đã có trong workspace
+├── frontend/
+│   └── src/
+│       ├── main.jsx                # React entry, Bootstrap, stylesheet
+│       ├── App.jsx                 # Điều hướng landing/playground
+│       ├── api/compressApi.js      # Gửi multipart và chuẩn hóa phản hồi
+│       ├── components/             # Navbar, cấu hình, so sánh ảnh, metrics
+│       └── pages/                  # LandingPage, CompressPlayground và UI tests
+├── docs/
+│   ├── CHANGE_LOG_SPEC.md          # Rào chắn/quy ước triển khai
+│   ├── CHANGE_LOG.md               # Nhật ký thay đổi theo quy ước dự án
+│   ├── AGENT_HANDOVER_SPEC.md      # Đặc tả cho tài liệu bàn giao
+|   └── HANDOVER.md                 # Tài liệu bàn giao dự án
+├── index.html                      # HTML root của Vite
+├── vite.config.js                  # React plugin và proxy /api → localhost:8000
+├── package.json                    # Scripts frontend, API và test
+└── README.md                       # Tài liệu tổng quan và quickstart
 ```
 
 ---
@@ -196,6 +211,45 @@ python experiments/plot_results.py --results data/output/benchmark_results.csv
 ```bash
 streamlit run app/demo_gui.py
 ```
+
+### 5.5. Chạy Web demo (React + FastAPI)
+
+Cài dependency backend và frontend:
+
+```bash
+python3 -m pip install -r backend/requirements.txt
+npm install
+```
+
+Chạy API và frontend ở hai terminal riêng:
+
+```bash
+# Terminal 1
+npm run dev:api
+
+# Terminal 2
+npm run dev
+```
+
+Mở `http://localhost:5173`. Vite chuyển tiếp các request `/api` tới FastAPI tại `127.0.0.1:8000`.
+
+### 5.6. Chạy bộ kiểm thử
+
+Cài dependency frontend trước khi chạy:
+
+```bash
+npm install
+```
+
+Chạy riêng bộ kiểm thử frontend hoặc backend, hay chạy toàn bộ:
+
+```bash
+npm test
+npm run test:backend
+npm run test:all
+```
+
+Test frontend dùng Vitest và mock dịch vụ HTTP; test backend dùng `unittest` và kiểm tra thuật toán cùng pipeline nén ảnh.
 
 ---
 
