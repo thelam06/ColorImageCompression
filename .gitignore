@@ -3,3 +3,8 @@ DS_Store
 
 # Cache data from Python
 __pycache__
+
+# Node.js and frontend build output
+node_modules/
+dist/
+coverage/
