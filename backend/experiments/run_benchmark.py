@@ -10,7 +10,7 @@ from src.compressor import compress_image
 "Chạy thuật toán kmeans + nni + wu với dữ liệu mẫu"
 print("Running K-Means...")
 if __name__ == "__main__":
-    sample_path = ROOT_DIR / "data" / "input" / "10-400x250.jpg"
+    sample_path = ROOT_DIR / "data" / "input" / "Sample_1280px.jpg"
     k_values = [8, 16, 32, 64]
     df_values = [1.0, 0.5, 0.25]
     init_modes = ["wu_init", "k-means++", "random"]
