@@ -31,7 +31,7 @@ export default function ConfigSidebar({
         <div className="form-check form-switch mb-2">
           <input
             id="nni-enabled"
-            className="form-check-input"
+            className="form-check-input green-control"
             type="checkbox"
             checked={config.nniEnabled}
             disabled={loading}
@@ -46,7 +46,7 @@ export default function ConfigSidebar({
           </label>
           <input
             id="df-value"
-            className="form-range"
+            className="form-range green-control"
             type="range"
             min="0.25"
             max="1"
@@ -60,7 +60,7 @@ export default function ConfigSidebar({
         <div className="form-check form-switch mb-4">
           <input
             id="wu-enabled"
-            className="form-check-input"
+            className="form-check-input green-control"
             type="checkbox"
             checked={config.wuEnabled}
             disabled={loading}
@@ -70,7 +70,7 @@ export default function ConfigSidebar({
         </div>
 
         <button
-          className="btn btn-primary w-100 mb-2"
+          className="btn btn-success w-100 mb-2"
           type="button"
           disabled={loading || !hasFile}
           onClick={onCompress}
