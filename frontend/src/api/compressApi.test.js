@@ -21,6 +21,18 @@ describe("compressImage API adapter", () => {
       json: async () => ({
         output_url: "/results/compressed.png",
         mse: 12.5,
+        psnr_db: 37.16,
+        time_ms: 21,
+        comp_kb: 4,
+        image_fingerprint: "a".repeat(64),
+        chart_data: {
+          sampled_points: [[255, 0, 0]],
+          sampled_labels: [0],
+          centroids: [[250, 5, 0]],
+          pca_points: [[1.5, -0.5]],
+          pca_centroids: [[1.4, -0.4]],
+          explained_variance_ratio: [0.8, 0.2],
+        },
       }),
     });
 
@@ -42,7 +54,35 @@ describe("compressImage API adapter", () => {
     expect(result).toMatchObject({
       compressed_url: "/results/compressed.png",
       mse: 12.5,
+      psnr_db: 37.16,
+      time_ms: 21,
+      comp_kb: 4,
+      image_fingerprint: "a".repeat(64),
+      chart_data: {
+        sampled_points: [[255, 0, 0]],
+        pca_points: [[1.5, -0.5]],
+      },
     });
+  });
+
+  it("rejects malformed or oversized chart data", async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        chart_data: {
+          sampled_points: Array.from({ length: 2001 }, () => [0, 0, 0]),
+        },
+      }),
+    });
+
+    await expect(
+      compressImage(new File(["x"], "sample.png"), {
+        K: 8,
+        df: 1,
+        init_mode: "wu_init",
+      }),
+    ).rejects.toThrow("sampled_points");
   });
 
   it("surfaces an HTTP error returned by the service", async () => {

@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import io
 import os
 import tempfile
@@ -89,11 +90,13 @@ async def compress_uploaded_image(
                 df=df,
                 fmt=image_format,
                 init_mode=init_mode,
+                include_chart_data=True,
             )
             encoded_image = base64.b64encode(output_path.read_bytes()).decode("ascii")
 
         return {
             **metrics,
+            "image_fingerprint": hashlib.sha256(image_bytes).hexdigest(),
             "compressed_url": f"data:{mime_type};base64,{encoded_image}",
         }
     finally:

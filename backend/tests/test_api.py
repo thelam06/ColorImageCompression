@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import hashlib
 import io
 import unittest
 
@@ -42,10 +43,11 @@ class CompressionApiTests(unittest.TestCase):
         self.assertEqual(response.json(), {"status": "ok"})
 
     def test_upload_compresses_image_and_returns_metrics_and_preview(self):
+        image_bytes = self.make_jpeg()
         response = self.request(
             "POST",
             "/api/compress",
-            files={"image": ("sample.jpg", self.make_jpeg(), "image/jpeg")},
+            files={"image": ("sample.jpg", image_bytes, "image/jpeg")},
             data={"K": "8", "df": "0.5", "init_mode": "wu_init"},
         )
 
@@ -53,9 +55,28 @@ class CompressionApiTests(unittest.TestCase):
         result = response.json()
         self.assertEqual(
             set(result),
-            {"mse", "psnr_db", "orig_kb", "comp_kb", "time_ms", "compressed_url"},
+            {
+                "mse",
+                "psnr_db",
+                "orig_kb",
+                "comp_kb",
+                "time_ms",
+                "chart_data",
+                "image_fingerprint",
+                "compressed_url",
+            },
         )
         self.assertTrue(result["compressed_url"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(
+            result["image_fingerprint"], hashlib.sha256(image_bytes).hexdigest()
+        )
+        chart_data = result["chart_data"]
+        self.assertLessEqual(len(chart_data["sampled_points"]), 2000)
+        self.assertEqual(
+            len(chart_data["sampled_points"]), len(chart_data["sampled_labels"])
+        )
+        self.assertEqual(len(chart_data["centroids"][0]), 3)
+        self.assertEqual(len(chart_data["pca_points"][0]), 2)
 
         image_data = base64.b64decode(result["compressed_url"].split(",", 1)[1])
         with Image.open(io.BytesIO(image_data)) as compressed:
