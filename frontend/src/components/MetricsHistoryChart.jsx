@@ -1,4 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import {
+  buildReportFilename,
+  exportHistoryCsv,
+  exportSvgAsPng,
+} from "../utils/exportReportAssets";
 
 const HEIGHT = 320;
 const TOP = 28;
@@ -21,8 +26,16 @@ function displayMetric(value, mode) {
   return mode === "time" ? `${value} ms` : Number(value).toFixed(2);
 }
 
-export default function MetricsHistoryChart({ history, onClear }) {
+export default function MetricsHistoryChart({
+  history,
+  onClear,
+  exportEnabled,
+  imageName,
+}) {
   const [mode, setMode] = useState("mse");
+  const [exportError, setExportError] = useState("");
+  const sectionRef = useRef(null);
+  const latest = history.at(-1);
   const values = history.map((record) =>
     mode === "mse" ? record.mse : mode === "psnr" ? record.psnr_db : record.time_ms,
   );
@@ -50,13 +63,70 @@ export default function MetricsHistoryChart({ history, onClear }) {
     .map((value, index) => `${x(index)},${y(value)}`)
     .join(" ");
 
+  const makeFilename = (artifact, extension) =>
+    buildReportFilename({
+      imageName,
+      K: latest?.K,
+      df: latest?.df,
+      initMode: latest?.init_mode,
+      artifact,
+      extension,
+      runId: latest?.run_id,
+    });
+
+  const saveChart = async () => {
+    setExportError("");
+    const svg = sectionRef.current?.querySelector('svg[role="img"]');
+    try {
+      await exportSvgAsPng(
+        svg,
+        makeFilename(`chart2_${mode}`, "png"),
+        [
+          `${imageName} | lịch sử ${MODES[mode].axis} | ${history.length} lần nén`,
+          latest
+            ? `Cấu hình gần nhất: K=${latest.K}, df=${latest.df}, init=${latest.init_mode} | MSE=${latest.mse} | PSNR=${latest.psnr_db} dB | time=${latest.time_ms} ms`
+            : "",
+        ],
+      );
+    } catch (error) {
+      setExportError(error.message || "Không thể xuất biểu đồ 2.");
+    }
+  };
+
+  const saveCsv = () => {
+    setExportError("");
+    try {
+      exportHistoryCsv(history, makeFilename("metrics_history", "csv"));
+    } catch (error) {
+      setExportError(error.message || "Không thể xuất lịch sử CSV.");
+    }
+  };
+
   return (
-    <section aria-labelledby="metrics-history-title">
+    <section aria-labelledby="metrics-history-title" ref={sectionRef}>
       <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
         <h3 id="metrics-history-title" className="h5 mb-0">So sánh tham số theo lịch sử ảnh</h3>
-        <button type="button" className="btn btn-sm btn-outline-danger" onClick={onClear}>
-          Xóa lịch sử biểu đồ
-        </button>
+        <div className="d-flex flex-wrap justify-content-end gap-2">
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-primary"
+            disabled={!exportEnabled || history.length === 0}
+            onClick={saveChart}
+          >
+            Lưu biểu đồ 2 (PNG)
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary"
+            disabled={!exportEnabled || history.length === 0}
+            onClick={saveCsv}
+          >
+            Xuất CSV
+          </button>
+          <button type="button" className="btn btn-sm btn-outline-danger" onClick={onClear}>
+            Xóa lịch sử biểu đồ
+          </button>
+        </div>
       </div>
       <div className="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Chỉ số lịch sử">
         {Object.entries(MODES).map(([key, option]) => (
@@ -121,6 +191,11 @@ export default function MetricsHistoryChart({ history, onClear }) {
       </div>
       {history.length === 1 && (
         <p className="small text-secondary mb-0">Cần thêm lần nén để so sánh xu hướng.</p>
+      )}
+      {exportError && (
+        <div className="alert alert-danger mt-2 mb-0" role="alert">
+          {exportError}
+        </div>
       )}
     </section>
   );

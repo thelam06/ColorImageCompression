@@ -3,10 +3,27 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compressImage } from "../api/compressApi";
+import {
+  buildReportFilename,
+  downloadImage,
+  exportHistoryCsv,
+  exportSvgAsPng,
+  getImageExtension,
+} from "../utils/exportReportAssets";
 import CompressPlayground from "./CompressPlayground";
 
 vi.mock("../api/compressApi", () => ({
   compressImage: vi.fn(),
+}));
+
+vi.mock("../utils/exportReportAssets", () => ({
+  buildReportFilename: vi.fn(
+    ({ artifact, extension }) => `report_${artifact}.${extension}`,
+  ),
+  downloadImage: vi.fn().mockResolvedValue(undefined),
+  exportHistoryCsv: vi.fn(),
+  exportSvgAsPng: vi.fn().mockResolvedValue(undefined),
+  getImageExtension: vi.fn(() => "png"),
 }));
 
 describe("CompressPlayground", () => {
@@ -56,6 +73,9 @@ describe("CompressPlayground", () => {
     const compressButton = screen.getByRole("button", { name: "Nén ảnh" });
 
     expect(compressButton).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Tải ảnh nén" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Lưu biểu đồ 1 (PNG)" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Lưu biểu đồ 2 (PNG)" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Xem biểu đồ" })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -78,6 +98,23 @@ describe("CompressPlayground", () => {
     });
     expect(screen.getByText("12.5")).toBeInTheDocument();
     expect(screen.getByText("37.16 dB")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tải ảnh nén" }));
+    await waitFor(() => expect(downloadImage).toHaveBeenCalledOnce());
+    expect(getImageExtension).toHaveBeenCalledWith(
+      "blob:compressed-image",
+      "sample.png",
+    );
+    expect(buildReportFilename).toHaveBeenCalledWith(
+      expect.objectContaining({
+        imageName: "sample.png",
+        K: 16,
+        df: 0.5,
+        initMode: "wu_init",
+        artifact: "compressed",
+        extension: "png",
+        runId: 1,
+      }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Xem biểu đồ" }));
     expect(await screen.findByRole("img", { name: "Phân bố pixel theo PCA 2D" }))
@@ -93,8 +130,21 @@ describe("CompressPlayground", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Góc xoay ngang" }), {
       target: { value: "90" },
     });
+    expect(screen.getByRole("button", { name: "Lưu biểu đồ 1 (PNG)" }))
+      .toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Lưu biểu đồ 1 (PNG)" }));
+    await waitFor(() => expect(exportSvgAsPng).toHaveBeenCalledOnce());
+    expect(buildReportFilename).toHaveBeenCalledWith(
+      expect.objectContaining({ artifact: "chart1_RGB_3D", extension: "png" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "PSNR (dB)" }));
     fireEvent.click(screen.getByRole("button", { name: "Thời gian chạy (ms)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Lưu biểu đồ 2 (PNG)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xuất CSV" }));
+    await waitFor(() => expect(exportHistoryCsv).toHaveBeenCalledOnce());
+    expect(buildReportFilename).toHaveBeenCalledWith(
+      expect.objectContaining({ artifact: "chart2_time", extension: "png" }),
+    );
     expect(screen.getByRole("img", { name: "Lịch sử Thời gian (ms)" }))
       .toBeInTheDocument();
     expect(compressImage).toHaveBeenCalledTimes(1);
@@ -142,6 +192,10 @@ describe("CompressPlayground", () => {
     const { container } = render(<CompressPlayground />);
     fireEvent.click(screen.getByRole("button", { name: "Xem biểu đồ" }));
     expect(screen.getByRole("status")).toHaveTextContent("Chưa có lần nén nào");
+    expect(screen.getByRole("button", { name: "Lưu biểu đồ 1 (PNG)" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "Lưu biểu đồ 2 (PNG)" }))
+      .toBeDisabled();
 
     chooseImage(container);
     compressImage.mockResolvedValue(makeResponse());
