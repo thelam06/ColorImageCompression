@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from backend.src.compressor import compress_image, map_to_palette
+from backend.src.compressor import MAX_CHART_POINTS, build_chart_data, compress_image, map_to_palette
 from backend.src.init_methods import get_init_param
 from backend.src.kmeans_rgb import fit_kmeans_sklearn
 from backend.src.metrics import evaluate_image
@@ -84,6 +84,30 @@ class KMeansTests(unittest.TestCase):
 
 
 class MetricsAndCompressionTests(unittest.TestCase):
+    def test_chart_data_is_bounded_and_contains_rgb_and_pca_coordinates(self):
+        image = np.arange((MAX_CHART_POINTS + 10) * 3, dtype=np.uint8).reshape(
+            MAX_CHART_POINTS + 10, 1, 3
+        )
+        palette = np.array([[0, 0, 0], [255, 255, 255]], dtype=np.float64)
+
+        result = build_chart_data(image, palette)
+
+        self.assertEqual(len(result["sampled_points"]), MAX_CHART_POINTS)
+        self.assertEqual(len(result["sampled_labels"]), MAX_CHART_POINTS)
+        self.assertEqual(len(result["pca_points"]), MAX_CHART_POINTS)
+        self.assertEqual(len(result["centroids"]), 2)
+        self.assertEqual(len(result["pca_centroids"]), 2)
+        self.assertEqual(len(result["explained_variance_ratio"]), 2)
+
+    def test_chart_data_handles_zero_variance_pixels(self):
+        result = build_chart_data(
+            np.zeros((1, 1, 3), dtype=np.uint8),
+            np.zeros((2, 3), dtype=np.float64),
+        )
+
+        np.testing.assert_array_equal(result["pca_points"], [[0.0, 0.0]])
+        np.testing.assert_array_equal(result["explained_variance_ratio"], [0.0, 0.0])
+
     def test_map_to_palette_assigns_nearest_color(self):
         image = np.array([[[250, 5, 0], [5, 240, 0]]], dtype=np.uint8)
         palette = np.array([[255, 0, 0], [0, 255, 0]], dtype=np.float64)
@@ -134,6 +158,16 @@ class MetricsAndCompressionTests(unittest.TestCase):
                 init_mode="wu_init",
                 seed=7,
             )
+            chart_result = compress_image(
+                str(input_path),
+                str(output_path),
+                K=2,
+                df=0.5,
+                fmt="PNG",
+                init_mode="wu_init",
+                seed=7,
+                include_chart_data=True,
+            )
 
             with Image.open(output_path) as compressed:
                 self.assertEqual(compressed.mode, "RGB")
@@ -143,6 +177,10 @@ class MetricsAndCompressionTests(unittest.TestCase):
         self.assertEqual(
             set(result),
             {"mse", "psnr_db", "orig_kb", "comp_kb", "time_ms"},
+        )
+        self.assertEqual(set(chart_result), set(result) | {"chart_data"})
+        self.assertLessEqual(
+            len(chart_result["chart_data"]["sampled_points"]), MAX_CHART_POINTS
         )
 
 

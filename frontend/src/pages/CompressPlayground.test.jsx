@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compressImage } from "../api/compressApi";
@@ -21,10 +21,34 @@ describe("CompressPlayground", () => {
   });
 
   function chooseImage(container) {
-    const file = new File(["pixels"], "sample.png", { type: "image/png" });
+    const file = new File(["pixels"], "sample.png", {
+      type: "image/png",
+      lastModified: 1,
+    });
     const fileInput = container.querySelector('input[type="file"]');
     fireEvent.change(fileInput, { target: { files: [file] } });
     return file;
+  }
+
+  function makeResponse(overrides = {}) {
+    return {
+      compressed_url: "blob:compressed-image",
+      image_fingerprint: "a".repeat(64),
+      chart_data: {
+        sampled_points: [[255, 0, 0], [0, 255, 0]],
+        sampled_labels: [0, 1],
+        centroids: [[250, 5, 0], [5, 250, 0]],
+        pca_points: [[1.5, -0.5], [-1.5, 0.5]],
+        pca_centroids: [[1.4, -0.4], [-1.4, 0.4]],
+        explained_variance_ratio: [0.8, 0.2],
+      },
+      mse: 12.5,
+      psnr_db: 37.16,
+      orig_kb: 10,
+      comp_kb: 4,
+      time_ms: 21,
+      ...overrides,
+    };
   }
 
   it("enables compression after upload and displays the returned image and metrics", async () => {
@@ -32,18 +56,15 @@ describe("CompressPlayground", () => {
     const compressButton = screen.getByRole("button", { name: "Nén ảnh" });
 
     expect(compressButton).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Xem biểu đồ" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
     const file = chooseImage(container);
     expect(await screen.findByText(/sample\.png/)).toBeInTheDocument();
     expect(compressButton).toBeEnabled();
 
-    compressImage.mockResolvedValue({
-      compressed_url: "blob:compressed-image",
-      mse: 12.5,
-      psnr_db: 37.16,
-      orig_kb: 10,
-      comp_kb: 4,
-      time_ms: 21,
-    });
+    compressImage.mockResolvedValue(makeResponse());
     fireEvent.click(compressButton);
 
     expect(await screen.findByAltText("Ảnh sau nén")).toHaveAttribute(
@@ -57,6 +78,113 @@ describe("CompressPlayground", () => {
     });
     expect(screen.getByText("12.5")).toBeInTheDocument();
     expect(screen.getByText("37.16 dB")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Xem biểu đồ" }));
+    expect(await screen.findByRole("img", { name: "Phân bố pixel theo PCA 2D" }))
+      .toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "RGB 2D" }));
+    fireEvent.click(screen.getByRole("button", { name: "R–B" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voronoi" }));
+    expect(screen.getByRole("img", { name: "Voronoi phân bố pixel trên PCA 2D" }))
+      .toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "3D RGB" }));
+    expect(screen.getByRole("img", { name: "Biểu đồ 3D RGB có thể xoay" }))
+      .toBeInTheDocument();
+    fireEvent.change(screen.getByRole("slider", { name: "Góc xoay ngang" }), {
+      target: { value: "90" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "PSNR (dB)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Thời gian chạy (ms)" }));
+    expect(screen.getByRole("img", { name: "Lịch sử Thời gian (ms)" }))
+      .toBeInTheDocument();
+    expect(compressImage).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(compressButton);
+    await waitFor(() =>
+      expect(screen.getAllByText("K=16, df=0.5, wu")).toHaveLength(2),
+    );
+    expect(compressImage).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Xóa lịch sử biểu đồ" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("img", { name: "Lịch sử Thời gian (ms)" }))
+        .not.toBeInTheDocument(),
+    );
+  });
+
+  it("warns and softens Voronoi regions when cluster count is above 16", async () => {
+    const { container } = render(<CompressPlayground />);
+    chooseImage(container);
+    const centroids = Array.from({ length: 17 }, (_, index) => [
+      index * 10,
+      index * 8,
+      index * 6,
+    ]);
+    compressImage.mockResolvedValue(
+      makeResponse({
+        chart_data: {
+          ...makeResponse().chart_data,
+          centroids,
+          pca_centroids: centroids.map((_, index) => [index - 8, index % 3]),
+        },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Nén ảnh" }));
+    await screen.findByAltText("Ảnh sau nén");
+    fireEvent.click(screen.getByRole("button", { name: "Xem biểu đồ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voronoi" }));
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "K=17: vùng đã làm mờ",
+    );
+  });
+
+  it("shows a waiting state and resets chart history when the image changes", async () => {
+    const { container } = render(<CompressPlayground />);
+    fireEvent.click(screen.getByRole("button", { name: "Xem biểu đồ" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Chưa có lần nén nào");
+
+    chooseImage(container);
+    compressImage.mockResolvedValue(makeResponse());
+    fireEvent.click(screen.getByRole("button", { name: "Nén ảnh" }));
+    expect(await screen.findByRole("img", { name: "Phân bố pixel theo PCA 2D" }))
+      .toBeInTheDocument();
+
+    const differentFile = new File(["different pixels"], "different.png", {
+      type: "image/png",
+    });
+    fireEvent.change(container.querySelector('input[type="file"]'), {
+      target: { files: [differentFile] },
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Chưa có lần nén nào");
+    expect(screen.queryByRole("img", { name: "Phân bố pixel theo PCA 2D" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("uses the response fingerprint to reset colliding file metadata history", async () => {
+    const { container } = render(<CompressPlayground />);
+    chooseImage(container);
+    fireEvent.click(screen.getByRole("button", { name: "Xem biểu đồ" }));
+    compressImage
+      .mockResolvedValueOnce(makeResponse({ image_fingerprint: "a".repeat(64) }))
+      .mockResolvedValueOnce(makeResponse({ image_fingerprint: "b".repeat(64) }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Nén ảnh" }));
+    expect(await screen.findAllByText("K=16, df=0.5, wu")).toHaveLength(1);
+
+    const collidingFile = new File(["pixles"], "sample.png", {
+      type: "image/png",
+      lastModified: 1,
+    });
+    fireEvent.change(container.querySelector('input[type="file"]'), {
+      target: { files: [collidingFile] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Nén ảnh" }));
+
+    await waitFor(() =>
+      expect(screen.getAllByText("K=16, df=0.5, wu")).toHaveLength(1),
+    );
+    expect(compressImage).toHaveBeenCalledTimes(2);
   });
 
   it("shows a clear error when compression fails", async () => {
