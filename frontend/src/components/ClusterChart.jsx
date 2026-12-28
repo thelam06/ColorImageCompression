@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Rgb3DPlot from "./Rgb3DPlot";
 import VoronoiPlot from "./VoronoiPlot";
+import { buildReportFilename, exportSvgAsPng } from "../utils/exportReportAssets";
 
 const WIDTH = 760;
 const HEIGHT = 320;
@@ -26,9 +27,16 @@ function getDomain(values) {
   return [minimum - padding, maximum + padding];
 }
 
-export default function ClusterChart({ chartData }) {
+function metricText(value) {
+  if (value == null) return "—";
+  return value === "INF" ? "∞" : String(value);
+}
+
+export default function ClusterChart({ chartData, exportEnabled, metadata }) {
   const [mode, setMode] = useState("pca");
   const [planeName, setPlaneName] = useState("R–G");
+  const [exportError, setExportError] = useState("");
+  const sectionRef = useRef(null);
   const plane = RGB_PLANES[planeName];
   const isRgb = mode === "rgb";
   const points = isRgb
@@ -49,10 +57,58 @@ export default function ClusterChart({ chartData }) {
     scaleY(point[1]),
   ];
   const projectedCenters = centers.map((center) => pointCoordinates(center));
+  const modeName =
+    mode === "rgb"
+      ? `RGB_2D_${planeName}`
+      : mode === "rgb3d"
+        ? "RGB_3D"
+        : mode === "voronoi"
+          ? "Voronoi_PCA_2D"
+          : "PCA_2D";
+
+  const saveChart = async () => {
+    setExportError("");
+    const svg = sectionRef.current?.querySelector('svg[role="img"]');
+    const filename = buildReportFilename({
+      imageName: metadata.image_name,
+      K: metadata.K,
+      df: metadata.df,
+      initMode: metadata.init_mode,
+      artifact: `chart1_${modeName}`,
+      extension: "png",
+      runId: metadata.run_id,
+    });
+
+    try {
+      await exportSvgAsPng(
+        svg,
+        filename,
+        [
+          `${metadata.image_name} | K=${metadata.K}, df=${metadata.df}, init=${metadata.init_mode}`,
+          `${modeName.replaceAll("_", " ")} | MSE=${metricText(metadata.mse)} | PSNR=${metricText(metadata.psnr_db)} dB | time=${metricText(metadata.time_ms)} ms`,
+          metadata.image_fingerprint
+            ? `Fingerprint: ${metadata.image_fingerprint}`
+            : "",
+        ],
+      );
+    } catch (error) {
+      setExportError(error.message || "Không thể xuất biểu đồ 1.");
+    }
+  };
 
   return (
-    <section aria-labelledby="cluster-chart-title">
-      <h3 id="cluster-chart-title" className="h5">Tâm cụm K-Means</h3>
+    <section aria-labelledby="cluster-chart-title" ref={sectionRef}>
+      <div className="d-flex justify-content-between align-items-center gap-2 mb-2">
+        <h3 id="cluster-chart-title" className="h5 mb-0">Tâm cụm K-Means</h3>
+        <button
+          type="button"
+          className="btn btn-sm btn-outline-primary"
+          disabled={!exportEnabled}
+          onClick={saveChart}
+        >
+          Lưu biểu đồ 1 (PNG)
+        </button>
+      </div>
       <div className="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Chế độ biểu đồ tâm cụm">
         {[
           ["pca", "PCA 2D"],
@@ -176,6 +232,11 @@ export default function ClusterChart({ chartData }) {
             )}
           </p>
         </>
+      )}
+      {exportError && (
+        <div className="alert alert-danger mt-2 mb-0" role="alert">
+          {exportError}
+        </div>
       )}
     </section>
   );

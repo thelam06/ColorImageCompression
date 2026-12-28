@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 export default function ImageComparisonStage({
   file,
   compressedUrl,
+  downloadFilename,
+  onDownloadCompressed,
   loading,
   onFileSelected,
 }) {
@@ -78,7 +80,18 @@ export default function ImageComparisonStage({
 
         <div className="col-md-6">
           <div className="image-card card h-100">
-            <div className="card-header fw-semibold">Ảnh sau nén</div>
+            <div className="card-header d-flex justify-content-between align-items-center gap-2">
+              <span className="fw-semibold">Ảnh sau nén</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-primary"
+                disabled={!compressedUrl || loading}
+                onClick={onDownloadCompressed}
+                title={downloadFilename || undefined}
+              >
+                Tải ảnh nén
+              </button>
+            </div>
             <div className="flex-grow-1 d-flex align-items-center justify-content-center p-3">
               {loading ? (
                 <div className="text-center" role="status">

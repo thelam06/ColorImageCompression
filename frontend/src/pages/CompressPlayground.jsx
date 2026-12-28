@@ -4,6 +4,11 @@ import ChartsSection from "../components/ChartsSection";
 import ImageComparisonStage from "../components/ImageComparisonStage";
 import MetricsSidebar from "../components/MetricsSidebar";
 import { compressImage } from "../api/compressApi";
+import {
+  buildReportFilename,
+  downloadImage,
+  getImageExtension,
+} from "../utils/exportReportAssets";
 
 const DEFAULT_CONFIG = {
   K: 16,
@@ -21,8 +26,11 @@ export default function CompressPlayground() {
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
   const [compressedUrl, setCompressedUrl] = useState("");
+  const [runMetadata, setRunMetadata] = useState(null);
+  const [downloadFilename, setDownloadFilename] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [exportError, setExportError] = useState("");
   const [showCharts, setShowCharts] = useState(false);
   const [chartHistoryByImage, setChartHistoryByImage] = useState({});
   const [imageIdentity, setImageIdentity] = useState("");
@@ -37,7 +45,10 @@ export default function CompressPlayground() {
     setFile(null);
     setResult(null);
     setCompressedUrl("");
+    setRunMetadata(null);
+    setDownloadFilename("");
     setError("");
+    setExportError("");
     setChartHistoryByImage({});
     setImageIdentity("");
   };
@@ -53,7 +64,10 @@ export default function CompressPlayground() {
     setFile(selected);
     setResult(null);
     setCompressedUrl("");
+    setRunMetadata(null);
+    setDownloadFilename("");
     setError("");
+    setExportError("");
   };
 
   const runCompression = async () => {
@@ -65,8 +79,11 @@ export default function CompressPlayground() {
     const requestConfig = { ...config };
     setLoading(true);
     setError("");
+    setExportError("");
     setResult(null);
     setCompressedUrl("");
+    setRunMetadata(null);
+    setDownloadFilename("");
 
     try {
       const response = await compressImage(requestFile, {
@@ -84,7 +101,8 @@ export default function CompressPlayground() {
       setResult(response);
       setCompressedUrl(response.compressed_url);
       runSequence.current += 1;
-      const record = {
+      const currentRun = {
+        image_name: requestFile.name,
         image_fingerprint: response.image_fingerprint,
         mse: response.mse,
         psnr_db: response.psnr_db,
@@ -94,6 +112,21 @@ export default function CompressPlayground() {
         df: requestConfig.nniEnabled ? requestConfig.df : 1.0,
         init_mode: requestConfig.wuEnabled ? "wu_init" : "k-means++",
         run_id: runSequence.current,
+      };
+      setRunMetadata(currentRun);
+      setDownloadFilename(
+        buildReportFilename({
+          imageName: requestFile.name,
+          K: currentRun.K,
+          df: currentRun.df,
+          initMode: currentRun.init_mode,
+          artifact: "compressed",
+          extension: getImageExtension(response.compressed_url, requestFile.name),
+          runId: currentRun.run_id,
+        }),
+      );
+      const record = {
+        ...currentRun,
       };
       setChartHistoryByImage((current) => {
         const existing = current[requestIdentity] || [];
@@ -118,6 +151,16 @@ export default function CompressPlayground() {
     }
   };
 
+  const downloadCompressedImage = async () => {
+    if (!compressedUrl || !downloadFilename) return;
+    setExportError("");
+    try {
+      await downloadImage(compressedUrl, downloadFilename);
+    } catch (downloadError) {
+      setExportError(downloadError.message || "Không thể tải ảnh sau nén.");
+    }
+  };
+
   const chartHistory = chartHistoryByImage[imageIdentity] || [];
 
   return (
@@ -125,6 +168,11 @@ export default function CompressPlayground() {
       {error && (
         <div className="alert alert-danger" role="alert">
           {error}
+        </div>
+      )}
+      {exportError && (
+        <div className="alert alert-danger" role="alert">
+          {exportError}
         </div>
       )}
       <div className="row g-3">
@@ -142,6 +190,8 @@ export default function CompressPlayground() {
           <ImageComparisonStage
             file={file}
             compressedUrl={compressedUrl}
+            downloadFilename={downloadFilename}
+            onDownloadCompressed={downloadCompressedImage}
             loading={loading}
             onFileSelected={onFileSelected}
           />
@@ -155,6 +205,7 @@ export default function CompressPlayground() {
         onToggle={() => setShowCharts((visible) => !visible)}
         chartData={result?.chart_data}
         history={chartHistory}
+        exportMetadata={runMetadata}
         onClearHistory={() =>
           setChartHistoryByImage((current) => ({
             ...current,
