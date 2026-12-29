@@ -6,6 +6,8 @@ export default function ImageComparisonStage({
   downloadFilename,
   onDownloadCompressed,
   loading,
+  progress,
+  onImageDimensions,
   onFileSelected,
 }) {
   const inputRef = useRef(null);
@@ -54,7 +56,17 @@ export default function ImageComparisonStage({
               aria-label="Chọn hoặc kéo thả ảnh gốc"
             >
               {previewUrl ? (
-                <img className="comparison-image" src={previewUrl} alt="Ảnh gốc" />
+                <img
+                  className="comparison-image"
+                  src={previewUrl}
+                  alt="Ảnh gốc"
+                  onLoad={(event) =>
+                    onImageDimensions?.(file, {
+                      width: event.currentTarget.naturalWidth,
+                      height: event.currentTarget.naturalHeight,
+                    })
+                  }
+                />
               ) : (
                 <div className="drop-placeholder">
                   <div className="fs-3 mb-2">↧</div>
@@ -96,7 +108,34 @@ export default function ImageComparisonStage({
               {loading ? (
                 <div className="text-center" role="status">
                   <div className="spinner-border text-primary mb-2" />
-                  <div className="small text-secondary">Đang xử lý ảnh...</div>
+                  <div className="fw-semibold">
+                    {progress?.stageLabel || "Đang chuẩn bị xử lý ảnh..."}
+                  </div>
+                  {progress?.phase === "upload" && (
+                    <div className="small text-secondary mt-1">
+                      {progress.uploadedLabel || "Đang tải ảnh lên..."}
+                    </div>
+                  )}
+                  {progress?.phase === "compute" && (
+                    <div className="small text-secondary mt-1">
+                      {progress.computeOverEstimate
+                        ? "Đang xử lý ảnh độ phân giải lớn, vẫn hoạt động..."
+                        : progress.computeEstimateLabel}
+                    </div>
+                  )}
+                  {Number.isFinite(progress?.stageElapsedMs) && (
+                    <div className="small text-secondary mt-1">
+                      Bước vừa xong mất {(progress.stageElapsedMs / 1000).toFixed(2)} giây
+                    </div>
+                  )}
+                  {progress?.phase === "download" && (
+                    <div className="small text-secondary mt-1">
+                      {progress.downloadedLabel || "Đang nhận kết quả..."}
+                    </div>
+                  )}
+                  <div className="small text-secondary mt-1">
+                    Đã trôi qua {progress?.phaseElapsedLabel || "0 giây"} trong pha này
+                  </div>
                 </div>
               ) : compressedUrl ? (
                 <img className="comparison-image" src={compressedUrl} alt="Ảnh sau nén" />

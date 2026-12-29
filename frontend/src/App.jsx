@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Navbar from "./components/Navbar";
 import LandingPage from "./pages/LandingPage";
 import CompressPlayground from "./pages/CompressPlayground";
@@ -6,6 +6,7 @@ import { loadUiPreferences, saveUiPreferences } from "./utils/uiPreferences";
 
 export default function App() {
   const [preferences, setPreferences] = useState(loadUiPreferences);
+  const compressionCalibration = useRef({ stageRates: {} });
 
   useEffect(() => {
     saveUiPreferences(preferences);
@@ -29,6 +30,7 @@ export default function App() {
         <CompressPlayground
           preferences={preferences}
           onPreferenceChange={updatePreference}
+          compressionCalibration={compressionCalibration.current}
         />
       )}
     </>

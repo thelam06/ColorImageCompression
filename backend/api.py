@@ -1,12 +1,16 @@
+import asyncio
 import base64
 import hashlib
 import io
+import json
+import logging
 import os
 import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from PIL import Image, UnidentifiedImageError
 
 from backend.src.compressor import compress_image
@@ -28,6 +32,7 @@ ALLOWED_ORIGINS = [
 ]
 
 app = FastAPI(title="Color Image Compression API")
+logger = logging.getLogger(__name__)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -41,13 +46,14 @@ def health_check() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/api/compress")
+@app.post("/api/compress", response_model=None)
 async def compress_uploaded_image(
+    request: Request,
     image: UploadFile = File(...),
     K: int = Form(...),
     df: float = Form(...),
     init_mode: str = Form(...),
-) -> dict:
+) -> dict | StreamingResponse:
     try:
         image_bytes = await image.read(MAX_UPLOAD_BYTES + 1)
         if len(image_bytes) > MAX_UPLOAD_BYTES:
@@ -79,25 +85,156 @@ async def compress_uploaded_image(
             )
 
         extension, mime_type = IMAGE_FORMATS[image_format]
-        with tempfile.TemporaryDirectory(prefix="color-compression-") as directory:
-            input_path = Path(directory) / f"input{extension}"
-            output_path = Path(directory) / f"compressed{extension}"
-            input_path.write_bytes(image_bytes)
-            metrics = compress_image(
-                input_path=str(input_path),
-                output_path=str(output_path),
-                K=K,
-                df=df,
-                fmt=image_format,
-                init_mode=init_mode,
-                include_chart_data=True,
-            )
-            encoded_image = base64.b64encode(output_path.read_bytes()).decode("ascii")
+        if "text/event-stream" not in request.headers.get("accept", ""):
+            with tempfile.TemporaryDirectory(
+                prefix="color-compression-"
+            ) as directory:
+                input_path = Path(directory) / f"input{extension}"
+                output_path = Path(directory) / f"compressed{extension}"
+                input_path.write_bytes(image_bytes)
+                metrics = compress_image(
+                    input_path=str(input_path),
+                    output_path=str(output_path),
+                    K=K,
+                    df=df,
+                    fmt=image_format,
+                    init_mode=init_mode,
+                    include_chart_data=True,
+                )
+                encoded_image = base64.b64encode(
+                    output_path.read_bytes()
+                ).decode("ascii")
 
-        return {
-            **metrics,
-            "image_fingerprint": hashlib.sha256(image_bytes).hexdigest(),
-            "compressed_url": f"data:{mime_type};base64,{encoded_image}",
-        }
+            return {
+                **metrics,
+                "image_fingerprint": hashlib.sha256(image_bytes).hexdigest(),
+                "compressed_url": f"data:{mime_type};base64,{encoded_image}",
+            }
+
+        async def event_stream():
+            loop = asyncio.get_running_loop()
+            progress_queue = asyncio.Queue()
+
+            def report_progress(event: dict) -> None:
+                loop.call_soon_threadsafe(progress_queue.put_nowait, event)
+
+            def encode_event(name: str, data: dict) -> str:
+                return (
+                    f"event: {name}\n"
+                    f"data: {json.dumps(data, separators=(',', ':'))}\n\n"
+                )
+
+            with tempfile.TemporaryDirectory(
+                prefix="color-compression-"
+            ) as directory:
+                input_path = Path(directory) / f"input{extension}"
+                output_path = Path(directory) / f"compressed{extension}"
+                try:
+                    input_path.write_bytes(image_bytes)
+                except OSError:
+                    logger.exception("Could not stage uploaded image for compression.")
+                    yield encode_event(
+                        "error",
+                        {
+                            "code": "server",
+                            "message": "Dịch vụ không thể chuẩn bị ảnh để xử lý.",
+                        },
+                    )
+                    return
+                compression_task = asyncio.create_task(
+                    asyncio.to_thread(
+                        compress_image,
+                        input_path=str(input_path),
+                        output_path=str(output_path),
+                        K=K,
+                        df=df,
+                        fmt=image_format,
+                        init_mode=init_mode,
+                        include_chart_data=True,
+                        progress_callback=report_progress,
+                    )
+                )
+
+                try:
+                    while not compression_task.done() or not progress_queue.empty():
+                        if not progress_queue.empty():
+                            progress_event = progress_queue.get_nowait()
+                            yield encode_event("phase", progress_event)
+                            continue
+
+                        try:
+                            progress_event = await asyncio.wait_for(
+                                progress_queue.get(), timeout=0.5
+                            )
+                        except asyncio.TimeoutError:
+                            if compression_task.done():
+                                break
+                            yield ": keep-alive\n\n"
+                        else:
+                            yield encode_event("phase", progress_event)
+
+                    try:
+                        metrics = await compression_task
+                    except Exception:
+                        logger.exception("Image compression failed.")
+                        yield encode_event(
+                            "error",
+                            {
+                                "code": "server",
+                                "message": "Dịch vụ gặp lỗi khi xử lý ảnh.",
+                            },
+                        )
+                        return
+
+                    try:
+                        encoded_image = base64.b64encode(
+                            output_path.read_bytes()
+                        ).decode("ascii")
+                        result = {
+                            **metrics,
+                            "image_fingerprint": hashlib.sha256(
+                                image_bytes
+                            ).hexdigest(),
+                            "compressed_url": (
+                                f"data:{mime_type};base64,{encoded_image}"
+                            ),
+                        }
+                        result_event = encode_event("result", result)
+                    except Exception:
+                        logger.exception("Could not build compression response.")
+                        yield encode_event(
+                            "error",
+                            {
+                                "code": "server",
+                                "message": "Dịch vụ không thể tạo phản hồi ảnh nén.",
+                            },
+                        )
+                        return
+                    yield encode_event(
+                        "phase",
+                        {
+                            "phase": "download",
+                            "total_bytes": len(result_event.encode("utf-8")),
+                        },
+                    )
+                    yield result_event
+                except asyncio.CancelledError:
+                    if not compression_task.done():
+                        try:
+                            await asyncio.shield(compression_task)
+                        except Exception:
+                            logger.exception(
+                                "Image compression failed after client disconnect."
+                            )
+                    raise
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
     finally:
         await image.close()
