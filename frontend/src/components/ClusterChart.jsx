@@ -7,9 +7,9 @@ const WIDTH = 760;
 const HEIGHT = 320;
 const PADDING = 42;
 const RGB_PLANES = {
-  "R–G": [0, 1],
-  "R–B": [0, 2],
-  "G–B": [1, 2],
+  rg: { label: "R–G", axes: [0, 1] },
+  rb: { label: "R–B", axes: [0, 2] },
+  gb: { label: "G–B", axes: [1, 2] },
 };
 
 function rgbColor(rgb) {
@@ -32,18 +32,25 @@ function metricText(value) {
   return value === "INF" ? "∞" : String(value);
 }
 
-export default function ClusterChart({ chartData, exportEnabled, metadata }) {
-  const [mode, setMode] = useState("pca");
-  const [planeName, setPlaneName] = useState("R–G");
+export default function ClusterChart({
+  chartData,
+  exportEnabled,
+  metadata,
+  mode,
+  onModeChange,
+  rgbPlane,
+  onRgbPlaneChange,
+}) {
   const [exportError, setExportError] = useState("");
   const sectionRef = useRef(null);
-  const plane = RGB_PLANES[planeName];
+  const plane = RGB_PLANES[rgbPlane];
+  const planeName = plane.label;
   const isRgb = mode === "rgb";
   const points = isRgb
-    ? chartData.sampled_points.map((point) => projectRgb(point, plane))
+    ? chartData.sampled_points.map((point) => projectRgb(point, plane.axes))
     : chartData.pca_points;
   const centers = isRgb
-    ? chartData.centroids.map((point) => projectRgb(point, plane))
+    ? chartData.centroids.map((point) => projectRgb(point, plane.axes))
     : chartData.pca_centroids;
   const allPoints = [...points, ...centers];
   const [minimumX, maximumX] = getDomain(allPoints.map(([x]) => x));
@@ -121,21 +128,21 @@ export default function ClusterChart({ chartData, exportEnabled, metadata }) {
             className={`btn btn-sm ${mode === value ? "btn-primary" : "btn-outline-primary"}`}
             aria-pressed={mode === value}
             key={value}
-            onClick={() => setMode(value)}
+            onClick={() => onModeChange(value)}
           >
             {label}
           </button>
         ))}
         {mode === "rgb" &&
-          Object.keys(RGB_PLANES).map((name) => (
+          Object.entries(RGB_PLANES).map(([key, planeOption]) => (
             <button
               type="button"
-              className={`btn btn-sm ${planeName === name ? "btn-secondary" : "btn-outline-secondary"}`}
-              aria-pressed={planeName === name}
-              key={name}
-              onClick={() => setPlaneName(name)}
+              className={`btn btn-sm ${rgbPlane === key ? "btn-secondary" : "btn-outline-secondary"}`}
+              aria-pressed={rgbPlane === key}
+              key={key}
+              onClick={() => onRgbPlaneChange(key)}
             >
-              {name}
+              {planeOption.label}
             </button>
           ))}
       </div>

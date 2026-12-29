@@ -4,6 +4,12 @@ import MetricsHistoryChart from "./MetricsHistoryChart";
 export default function ChartsSection({
   showCharts,
   onToggle,
+  clusterChartMode,
+  onClusterChartModeChange,
+  rgbPlane,
+  onRgbPlaneChange,
+  metricsChartMode,
+  onMetricsChartModeChange,
   chartData,
   history,
   onClearHistory,
@@ -56,6 +62,10 @@ export default function ChartsSection({
                     chartData={chartData}
                     exportEnabled={Boolean(showCharts && exportMetadata)}
                     metadata={exportMetadata}
+                    mode={clusterChartMode}
+                    onModeChange={onClusterChartModeChange}
+                    rgbPlane={rgbPlane}
+                    onRgbPlaneChange={onRgbPlaneChange}
                   />
                 </div>
               )}
@@ -75,6 +85,8 @@ export default function ChartsSection({
                     history={history}
                     onClear={onClearHistory}
                     exportEnabled={showCharts}
+                    mode={metricsChartMode}
+                    onModeChange={onMetricsChartModeChange}
                     imageName={
                       exportMetadata?.image_name ||
                       history[0]?.image_name ||

@@ -31,8 +31,9 @@ export default function MetricsHistoryChart({
   onClear,
   exportEnabled,
   imageName,
+  mode,
+  onModeChange,
 }) {
-  const [mode, setMode] = useState("mse");
   const [exportError, setExportError] = useState("");
   const sectionRef = useRef(null);
   const latest = history.at(-1);
@@ -135,7 +136,7 @@ export default function MetricsHistoryChart({
             className={`btn btn-sm ${mode === key ? "btn-primary" : "btn-outline-primary"}`}
             aria-pressed={mode === key}
             key={key}
-            onClick={() => setMode(key)}
+            onClick={() => onModeChange(key)}
           >
             {option.label}
           </button>
