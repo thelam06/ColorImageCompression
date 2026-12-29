@@ -2,6 +2,7 @@ import asyncio
 import base64
 import hashlib
 import io
+import json
 import unittest
 
 import httpx
@@ -36,6 +37,23 @@ class CompressionApiTests(unittest.TestCase):
         image.save(output, format="JPEG")
         return output.getvalue()
 
+    @staticmethod
+    def parse_sse(response_text):
+        events = []
+        for block in response_text.split("\n\n"):
+            lines = block.splitlines()
+            name = next(
+                (line.removeprefix("event: ").strip() for line in lines if line.startswith("event:")),
+                None,
+            )
+            data = next(
+                (line.removeprefix("data: ") for line in lines if line.startswith("data:")),
+                None,
+            )
+            if name and data:
+                events.append((name, json.loads(data)))
+        return events
+
     def test_health_endpoint(self):
         response = self.request("GET", "/api/health")
 
@@ -47,12 +65,38 @@ class CompressionApiTests(unittest.TestCase):
         response = self.request(
             "POST",
             "/api/compress",
+            headers={"accept": "text/event-stream"},
             files={"image": ("sample.jpg", image_bytes, "image/jpeg")},
             data={"K": "8", "df": "0.5", "init_mode": "wu_init"},
         )
 
         self.assertEqual(response.status_code, 200, response.text)
-        result = response.json()
+        events = self.parse_sse(response.text)
+        phases = [
+            data["phase"]
+            for name, data in events
+            if name == "phase"
+            and data["phase"] != "download"
+            and data["status"] == "start"
+        ]
+        self.assertEqual(
+            phases,
+            ["decode", "nni", "init", "kmeans", "mapping", "metrics", "finalize"],
+        )
+        completed_stages = [
+            data
+            for name, data in events
+            if name == "phase" and data.get("status") == "complete"
+        ]
+        self.assertEqual(
+            {event["phase"] for event in completed_stages},
+            set(phases),
+        )
+        self.assertTrue(all(event["elapsed_ms"] >= 0 for event in completed_stages))
+        self.assertTrue(
+            any(name == "phase" and data["phase"] == "download" for name, data in events)
+        )
+        result = next(data for name, data in events if name == "result")
         self.assertEqual(
             set(result),
             {
@@ -64,7 +108,12 @@ class CompressionApiTests(unittest.TestCase):
                 "chart_data",
                 "image_fingerprint",
                 "compressed_url",
+                "stage_times_ms",
             },
+        )
+        self.assertEqual(
+            set(result["stage_times_ms"]),
+            set(phases),
         )
         self.assertTrue(result["compressed_url"].startswith("data:image/jpeg;base64,"))
         self.assertEqual(
@@ -82,6 +131,19 @@ class CompressionApiTests(unittest.TestCase):
         with Image.open(io.BytesIO(image_data)) as compressed:
             self.assertEqual(compressed.mode, "RGB")
             self.assertEqual(compressed.size, (32, 32))
+
+    def test_compress_keeps_json_response_for_legacy_clients(self):
+        response = self.request(
+            "POST",
+            "/api/compress",
+            files={"image": ("sample.jpg", self.make_jpeg(), "image/jpeg")},
+            data={"K": "8", "df": "0.5", "init_mode": "wu_init"},
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.headers["content-type"].startswith("application/json"))
+        self.assertIn("compressed_url", response.json())
+        self.assertIn("chart_data", response.json())
 
     def test_rejects_non_image_upload(self):
         response = self.request(

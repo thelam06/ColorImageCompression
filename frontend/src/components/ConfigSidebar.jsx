@@ -5,6 +5,8 @@ export default function ConfigSidebar({
   onReset,
   loading,
   hasFile,
+  estimatedRange,
+  largeImageWarning,
 }) {
   const setValue = (name, value) => onChange({ ...config, [name]: value });
 
@@ -68,6 +70,25 @@ export default function ConfigSidebar({
           />
           <label className="form-check-label" htmlFor="wu-enabled">Khởi tạo Wu</label>
         </div>
+
+        {estimatedRange && (
+          <div className="small text-secondary mb-2" role="status">
+            <span className="badge bg-primary-subtle text-primary-emphasis">
+              ETA xử lý {estimatedRange.minSeconds}–
+              {estimatedRange.maxSeconds} giây
+            </span>
+          </div>
+        )}
+        {largeImageWarning && (
+          <div className="alert alert-warning small py-2 px-3" role="status">
+            Ảnh độ phân giải lớn có thể mất nhiều thời gian.{" "}
+            {config.nniEnabled
+              ? config.df > 0.25
+                ? "Cân nhắc giảm df để giảm thời gian xử lý."
+                : "NNI đã bật ở mức df thấp nhất."
+              : "Cân nhắc bật NNI để giảm mẫu và thời gian xử lý."}
+          </div>
+        )}
 
         <button
           className="btn btn-success w-100 mb-2"

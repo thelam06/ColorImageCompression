@@ -168,6 +168,17 @@ class MetricsAndCompressionTests(unittest.TestCase):
                 seed=7,
                 include_chart_data=True,
             )
+            progress = []
+            compress_image(
+                str(input_path),
+                str(output_path),
+                K=2,
+                df=0.5,
+                fmt="PNG",
+                init_mode="wu_init",
+                seed=7,
+                progress_callback=progress.append,
+            )
 
             with Image.open(output_path) as compressed:
                 self.assertEqual(compressed.mode, "RGB")
@@ -179,6 +190,17 @@ class MetricsAndCompressionTests(unittest.TestCase):
             {"mse", "psnr_db", "orig_kb", "comp_kb", "time_ms"},
         )
         self.assertEqual(set(chart_result), set(result) | {"chart_data"})
+        self.assertEqual(
+            [event["phase"] for event in progress if event["status"] == "start"],
+            ["decode", "nni", "init", "kmeans", "mapping", "metrics"],
+        )
+        self.assertTrue(
+            all(
+                event["elapsed_ms"] >= 0
+                for event in progress
+                if event["status"] == "complete"
+            )
+        )
         self.assertLessEqual(
             len(chart_result["chart_data"]["sampled_points"]), MAX_CHART_POINTS
         )

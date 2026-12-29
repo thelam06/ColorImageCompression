@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
@@ -37,6 +44,7 @@ describe("CompressPlayground", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
   function chooseImage(container) {
@@ -109,11 +117,21 @@ describe("CompressPlayground", () => {
       "src",
       "blob:compressed-image",
     );
-    expect(compressImage).toHaveBeenCalledWith(file, {
-      K: 16,
-      df: 0.5,
-      init_mode: "wu_init",
-    });
+    expect(compressImage).toHaveBeenCalledWith(
+      file,
+      expect.objectContaining({
+        K: 16,
+        df: 0.5,
+        init_mode: "wu_init",
+        timeoutMs: 300000,
+      }),
+      expect.objectContaining({
+        onUploadProgress: expect.any(Function),
+        onUploadComplete: expect.any(Function),
+        onPhase: expect.any(Function),
+        onDownloadProgress: expect.any(Function),
+      }),
+    );
     expect(screen.getByText("12.5")).toBeInTheDocument();
     expect(screen.getByText("37.16 dB")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Tải ảnh nén" }));
@@ -267,6 +285,105 @@ describe("CompressPlayground", () => {
       "aria-pressed",
       "true",
     );
+  });
+
+  it("warns for 4K images and shows upload, compute, and receive phases", async () => {
+    const { container } = renderPlayground();
+    chooseImage(container);
+    const originalImage = await screen.findByAltText("Ảnh gốc");
+    Object.defineProperty(originalImage, "naturalWidth", {
+      configurable: true,
+      value: 3840,
+    });
+    Object.defineProperty(originalImage, "naturalHeight", {
+      configurable: true,
+      value: 2160,
+    });
+    fireEvent.load(originalImage);
+    expect(screen.getByText(/Ảnh độ phân giải lớn/)).toBeInTheDocument();
+    expect(screen.getByText(/ETA xử lý/)).toBeInTheDocument();
+
+    let resolveCompression;
+    let progressCallbacks;
+    compressImage.mockImplementation((_, __, callbacks) => {
+      progressCallbacks = callbacks;
+      return new Promise((resolve) => {
+        resolveCompression = resolve;
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Nén ảnh" }));
+    expect(screen.getByText("Đang tải ảnh lên")).toBeInTheDocument();
+
+    act(() =>
+      progressCallbacks.onUploadProgress({ loaded: 1024, total: 2048 }),
+    );
+    expect(screen.getByText(/1\.0 KB \/ 2\.0 KB/)).toBeInTheDocument();
+    act(() => progressCallbacks.onUploadComplete());
+    expect(screen.getByText("Đang chờ xử lý ảnh")).toBeInTheDocument();
+
+    act(() =>
+      progressCallbacks.onPhase({
+        phase: "nni",
+        status: "start",
+      }),
+    );
+    expect(screen.getAllByText("Giảm mẫu NNI")).toHaveLength(2);
+    act(() =>
+      progressCallbacks.onPhase({
+        phase: "kmeans",
+        status: "start",
+      }),
+    );
+    expect(screen.getByText("Phân cụm K-Means")).toBeInTheDocument();
+    act(() => progressCallbacks.onPhase({ phase: "download" }));
+    expect(screen.getByText("Đang nhận kết quả")).toBeInTheDocument();
+    act(() =>
+      progressCallbacks.onDownloadProgress({ loaded: 512, total: null }),
+    );
+    expect(screen.getByText(/Đang nhận kết quả · đã nhận/)).toBeInTheDocument();
+
+    resolveCompression(makeResponse());
+    expect(await screen.findByAltText("Ảnh sau nén")).toBeInTheDocument();
+  });
+
+  it("reassures the user when compute takes longer than its estimate", async () => {
+    vi.useFakeTimers();
+    const { container } = renderPlayground();
+    chooseImage(container);
+    const originalImage = screen.getByAltText("Ảnh gốc");
+    Object.defineProperty(originalImage, "naturalWidth", {
+      configurable: true,
+      value: 3840,
+    });
+    Object.defineProperty(originalImage, "naturalHeight", {
+      configurable: true,
+      value: 2160,
+    });
+    fireEvent.load(originalImage);
+
+    let progressCallbacks;
+    let resolveCompression;
+    compressImage.mockImplementation((_, __, callbacks) => {
+      progressCallbacks = callbacks;
+      return new Promise((resolve) => {
+        resolveCompression = resolve;
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Nén ảnh" }));
+    act(() =>
+      progressCallbacks.onPhase({
+        phase: "nni",
+        status: "start",
+      }),
+    );
+    act(() => vi.advanceTimersByTime(11_000));
+
+    expect(screen.getByText(/Đang xử lý ảnh độ phân giải lớn, vẫn hoạt động/))
+      .toBeInTheDocument();
+
+    await act(async () => {
+      resolveCompression(makeResponse());
+    });
   });
 
   it("uses the response fingerprint to reset colliding file metadata history", async () => {
