@@ -9,6 +9,7 @@ import {
   downloadImage,
   getImageExtension,
 } from "../utils/exportReportAssets";
+import { DEFAULT_UI_PREFERENCES } from "../utils/uiPreferences";
 
 const DEFAULT_CONFIG = {
   K: 16,
@@ -21,7 +22,10 @@ function getFileIdentity(file) {
   return JSON.stringify([file.name, file.size, file.lastModified]);
 }
 
-export default function CompressPlayground() {
+export default function CompressPlayground({
+  preferences = DEFAULT_UI_PREFERENCES,
+  onPreferenceChange = () => {},
+}) {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
@@ -31,7 +35,6 @@ export default function CompressPlayground() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [exportError, setExportError] = useState("");
-  const [showCharts, setShowCharts] = useState(false);
   const [chartHistoryByImage, setChartHistoryByImage] = useState({});
   const [imageIdentity, setImageIdentity] = useState("");
   const activeImageIdentity = useRef("");
@@ -201,8 +204,20 @@ export default function CompressPlayground() {
         </div>
       </div>
       <ChartsSection
-        showCharts={showCharts}
-        onToggle={() => setShowCharts((visible) => !visible)}
+        showCharts={preferences.showCharts}
+        onToggle={() =>
+          onPreferenceChange("showCharts", !preferences.showCharts)
+        }
+        clusterChartMode={preferences.clusterChartMode}
+        onClusterChartModeChange={(mode) =>
+          onPreferenceChange("clusterChartMode", mode)
+        }
+        rgbPlane={preferences.rgbPlane}
+        onRgbPlaneChange={(plane) => onPreferenceChange("rgbPlane", plane)}
+        metricsChartMode={preferences.metricsChartMode}
+        onMetricsChartModeChange={(mode) =>
+          onPreferenceChange("metricsChartMode", mode)
+        }
         chartData={result?.chart_data}
         history={chartHistory}
         exportMetadata={runMetadata}

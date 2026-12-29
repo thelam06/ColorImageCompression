@@ -1,23 +1,35 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Navbar from "./components/Navbar";
 import LandingPage from "./pages/LandingPage";
 import CompressPlayground from "./pages/CompressPlayground";
+import { loadUiPreferences, saveUiPreferences } from "./utils/uiPreferences";
 
 export default function App() {
-  const [page, setPage] = useState("landing");
+  const [preferences, setPreferences] = useState(loadUiPreferences);
+
+  useEffect(() => {
+    saveUiPreferences(preferences);
+  }, [preferences]);
 
   const navigate = (nextPage) => {
-    setPage(nextPage);
+    setPreferences((current) => ({ ...current, activeView: nextPage }));
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const updatePreference = (key, value) => {
+    setPreferences((current) => ({ ...current, [key]: value }));
   };
 
   return (
     <>
-      <Navbar page={page} onNavigate={navigate} />
-      {page === "landing" ? (
+      <Navbar page={preferences.activeView} onNavigate={navigate} />
+      {preferences.activeView === "landing" ? (
         <LandingPage onStart={() => navigate("compress")} />
       ) : (
-        <CompressPlayground />
+        <CompressPlayground
+          preferences={preferences}
+          onPreferenceChange={updatePreference}
+        />
       )}
     </>
   );

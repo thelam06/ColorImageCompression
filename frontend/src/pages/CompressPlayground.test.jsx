@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { compressImage } from "../api/compressApi";
 import {
   buildReportFilename,
@@ -10,6 +11,7 @@ import {
   exportSvgAsPng,
   getImageExtension,
 } from "../utils/exportReportAssets";
+import { DEFAULT_UI_PREFERENCES } from "../utils/uiPreferences";
 import CompressPlayground from "./CompressPlayground";
 
 vi.mock("../api/compressApi", () => ({
@@ -47,6 +49,22 @@ describe("CompressPlayground", () => {
     return file;
   }
 
+  function renderPlayground(initialPreferences = DEFAULT_UI_PREFERENCES) {
+    function StatefulPlayground() {
+      const [preferences, setPreferences] = useState({ ...initialPreferences });
+      return (
+        <CompressPlayground
+          preferences={preferences}
+          onPreferenceChange={(key, value) =>
+            setPreferences((current) => ({ ...current, [key]: value }))
+          }
+        />
+      );
+    }
+
+    return render(<StatefulPlayground />);
+  }
+
   function makeResponse(overrides = {}) {
     return {
       compressed_url: "blob:compressed-image",
@@ -69,7 +87,7 @@ describe("CompressPlayground", () => {
   }
 
   it("enables compression after upload and displays the returned image and metrics", async () => {
-    const { container } = render(<CompressPlayground />);
+    const { container } = renderPlayground();
     const compressButton = screen.getByRole("button", { name: "Nén ảnh" });
 
     expect(compressButton).toBeDisabled();
@@ -162,7 +180,7 @@ describe("CompressPlayground", () => {
   });
 
   it("warns and softens Voronoi regions when cluster count is above 16", async () => {
-    const { container } = render(<CompressPlayground />);
+    const { container } = renderPlayground();
     chooseImage(container);
     const centroids = Array.from({ length: 17 }, (_, index) => [
       index * 10,
@@ -189,7 +207,7 @@ describe("CompressPlayground", () => {
   });
 
   it("shows a waiting state and resets chart history when the image changes", async () => {
-    const { container } = render(<CompressPlayground />);
+    const { container } = renderPlayground();
     fireEvent.click(screen.getByRole("button", { name: "Xem biểu đồ" }));
     expect(screen.getByRole("status")).toHaveTextContent("Chưa có lần nén nào");
     expect(screen.getByRole("button", { name: "Lưu biểu đồ 1 (PNG)" }))
@@ -215,8 +233,44 @@ describe("CompressPlayground", () => {
       .not.toBeInTheDocument();
   });
 
+  it("keeps selected chart modes when the charts are hidden and shown again", async () => {
+    const { container } = renderPlayground({
+      ...DEFAULT_UI_PREFERENCES,
+      showCharts: true,
+      clusterChartMode: "rgb",
+      rgbPlane: "gb",
+      metricsChartMode: "time",
+    });
+    chooseImage(container);
+    compressImage.mockResolvedValue(makeResponse());
+    fireEvent.click(screen.getByRole("button", { name: "Nén ảnh" }));
+
+    expect(
+      await screen.findByRole("img", {
+        name: "Phân bố pixel theo mặt phẳng G–B",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Lịch sử Thời gian (ms)" }))
+      .toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ẩn biểu đồ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xem biểu đồ" }));
+
+    expect(
+      screen.getByRole("img", {
+        name: "Phân bố pixel theo mặt phẳng G–B",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Lịch sử Thời gian (ms)" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "G–B" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
   it("uses the response fingerprint to reset colliding file metadata history", async () => {
-    const { container } = render(<CompressPlayground />);
+    const { container } = renderPlayground();
     chooseImage(container);
     fireEvent.click(screen.getByRole("button", { name: "Xem biểu đồ" }));
     compressImage
@@ -242,7 +296,7 @@ describe("CompressPlayground", () => {
   });
 
   it("shows a clear error when compression fails", async () => {
-    const { container } = render(<CompressPlayground />);
+    const { container } = renderPlayground();
     chooseImage(container);
     compressImage.mockRejectedValue(new Error("Service unavailable"));
 
